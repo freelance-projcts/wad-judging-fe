@@ -1,7 +1,17 @@
 "use client";
 
-import { DownloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Empty, Select, Spin, Table, type TableProps } from "antd";
+import { DownloadOutlined, TrophyFilled } from "@ant-design/icons";
+import {
+  Alert,
+  Button,
+  Empty,
+  Segmented,
+  Select,
+  Spin,
+  Table,
+  Tag,
+  type TableProps,
+} from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -64,6 +74,116 @@ const columns: TableProps<TeamPerformanceStudentRow>["columns"] = [
     render: (score: number) => <span className="font-bold text-blue-700">{score.toFixed(2)}</span>,
   },
 ];
+
+type StandingRow = {
+  key: string;
+  /** 1 = highest team total; tied totals share a rank. */
+  rank: number;
+  groupLabel: string;
+  team: "A" | "B";
+  total: number;
+};
+
+type StandingsOrder = "asc" | "desc";
+
+/**
+ * Every team (province/club + Team A/B) that has at least one counted
+ * student, ranked by team total. Rank is always score-based (highest = 1)
+ * so it stays meaningful whichever direction the list is sorted.
+ */
+const toStandings = (groups: ResultGroup[], order: StandingsOrder): StandingRow[] => {
+  const rows = groups.flatMap((g) =>
+    g.teams
+      .filter((t) => t.countedStudentCount > 0)
+      .map((t) => ({ key: `${g.key}-${t.team}`, groupLabel: g.label, team: t.team, total: t.teamTotal })),
+  );
+  const byScore = rows.slice().sort((a, b) => b.total - a.total || a.groupLabel.localeCompare(b.groupLabel));
+  const ranked = byScore.map((r, i, arr) => ({
+    ...r,
+    rank: i > 0 && r.total === arr[i - 1].total ? -1 : i + 1,
+  }));
+  // Resolve ties to the rank of the first row with that total.
+  for (let i = 0; i < ranked.length; i++) if (ranked[i].rank === -1) ranked[i].rank = ranked[i - 1].rank;
+  return order === "asc" ? ranked.reverse() : ranked;
+};
+
+const TeamStandings = ({
+  groups,
+  groupHeader,
+}: {
+  groups: ResultGroup[];
+  groupHeader: string;
+}) => {
+  const [order, setOrder] = useState<StandingsOrder>("desc");
+  const rows = toStandings(groups, order);
+  if (rows.length === 0) return null;
+
+  const columns: TableProps<StandingRow>["columns"] = [
+    {
+      title: "Rank",
+      dataIndex: "rank",
+      key: "rank",
+      render: (rank: number) =>
+        rank === 1 ? (
+          <span className="inline-flex items-center gap-1 font-bold text-amber-600">
+            <TrophyFilled /> 1
+          </span>
+        ) : (
+          <span className="text-slate-600">{rank}</span>
+        ),
+    },
+    { title: groupHeader, dataIndex: "groupLabel", key: "groupLabel", ellipsis: true },
+    {
+      title: "Team",
+      dataIndex: "team",
+      key: "team",
+      render: (team: "A" | "B") => <Tag color={team === "A" ? "blue" : "purple"}>Team {team}</Tag>,
+    },
+    {
+      title: "Team Total",
+      dataIndex: "total",
+      key: "total",
+      align: "right",
+      render: (total: number) => <span className="font-bold text-blue-700">{total.toFixed(2)}</span>,
+    },
+  ];
+
+  return (
+    <section className="overflow-hidden rounded-xl border border-blue-100 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center gap-3 border-b border-blue-100 bg-blue-50/60 px-4 py-2.5">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-800">Team Standings</h3>
+          <p className="text-xs text-slate-500">
+            {rows.length} team{rows.length === 1 ? "" : "s"} · rank 1 = highest team total
+          </p>
+        </div>
+        <div className="ml-auto">
+          <Segmented<StandingsOrder>
+            size="small"
+            value={order}
+            onChange={setOrder}
+            options={[
+              { label: "Lowest first", value: "asc" },
+              { label: "Highest first", value: "desc" },
+            ]}
+          />
+        </div>
+      </div>
+      <Table<StandingRow>
+        columns={columns}
+        dataSource={rows}
+        rowKey="key"
+        size="small"
+        pagination={false}
+        // No per-column widths + fixed layout = the four columns split the
+        // full card width equally.
+        tableLayout="fixed"
+        scroll={{ y: 320 }}
+        rowClassName={(r) => (r.rank === 1 ? "bg-amber-50" : "")}
+      />
+    </section>
+  );
+};
 
 export const TeamPerformanceTab = () => {
   const [eventId, setEventId] = useState<string | null>(null);
@@ -217,6 +337,8 @@ export const TeamPerformanceTab = () => {
         />
       ) : (
         <div className="space-y-6">
+          <TeamStandings groups={groups} groupHeader={groupHeader} />
+
           {groups.map((group) => (
             <div key={group.key} className="overflow-hidden rounded-xl border border-slate-200">
               {!groupKey ? (

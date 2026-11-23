@@ -93,7 +93,7 @@ const LoginFeature = () => {
           rules={[{ required: true, message: "Select a tournament type." }]}
         >
           <Radio.Group>
-            <Radio value={GROUPING_MODE.SCHOOL}>School Tournament</Radio>
+            <Radio value={GROUPING_MODE.SCHOOL}>National Sports Festival</Radio>
             <Radio value={GROUPING_MODE.CLUB}>Club Tournament</Radio>
           </Radio.Group>
         </Form.Item>
