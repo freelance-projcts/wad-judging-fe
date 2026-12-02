@@ -22,6 +22,12 @@ type PlayerDrawerProps = {
   isClubMode: boolean;
   clubOptions: { label: string; value: string }[];
   clubsLoading?: boolean;
+  /** Age Group Tournament mode: also pick the player's age group. */
+  isAgeGroupMode: boolean;
+  ageGroupOptions: { label: string; value: string }[];
+  ageGroupsLoading?: boolean;
+  /** The default "Open" group - preselected when adding a player. */
+  defaultAgeGroupId?: string;
 };
 
 const DEFAULTS: PlayerFormValues = {
@@ -31,6 +37,7 @@ const DEFAULTS: PlayerFormValues = {
   gender: "MALE",
   province: "WESTERN",
   clubId: undefined,
+  ageGroupId: undefined,
 };
 
 export const PlayerDrawer = ({
@@ -42,6 +49,10 @@ export const PlayerDrawer = ({
   isClubMode,
   clubOptions,
   clubsLoading,
+  isAgeGroupMode,
+  ageGroupOptions,
+  ageGroupsLoading,
+  defaultAgeGroupId,
 }: PlayerDrawerProps) => {
   const [form] = Form.useForm<PlayerFormValues>();
   const isEdit = Boolean(player);
@@ -58,10 +69,20 @@ export const PlayerDrawer = ({
             gender: player.gender,
             province: player.province ?? undefined,
             clubId: player.clubId ?? undefined,
+            ageGroupId: player.ageGroupId ?? undefined,
           }
         : DEFAULTS,
     );
   }, [open, player, form]);
+
+  // Preselect "Open" for a new player once the age groups have loaded
+  // (kept separate so a late load never wipes what's already been typed).
+  useEffect(() => {
+    if (!open || player || !isAgeGroupMode || !defaultAgeGroupId) return;
+    if (!form.getFieldValue("ageGroupId")) {
+      form.setFieldsValue({ ageGroupId: defaultAgeGroupId });
+    }
+  }, [open, player, isAgeGroupMode, defaultAgeGroupId, form]);
 
   return (
     <Drawer
@@ -88,11 +109,16 @@ export const PlayerDrawer = ({
         // read a cleared team as "no change" on PATCH instead of "unassign".
         // Send only the field for the active mode - the backend rejects a
         // student carrying both a province and a club.
-        onFinish={({ province, clubId, ...values }) =>
+        // Age group is only sent in Age Group mode, so other modes never
+        // touch a player's existing age group.
+        // Age Group mode has no Team field, so team isn't sent at all and a
+        // player's existing team is left untouched.
+        onFinish={({ province, clubId, ageGroupId, team, ...values }) =>
           onSubmit({
             ...values,
-            team: values.team ?? null,
+            ...(isAgeGroupMode ? {} : { team: team ?? null }),
             ...(isClubMode ? { clubId } : { province }),
+            ...(isAgeGroupMode ? { ageGroupId } : {}),
           })
         }
       >
@@ -112,13 +138,26 @@ export const PlayerDrawer = ({
           <Input placeholder="Jane Doe" />
         </Form.Item>
 
-        <Form.Item name="team" label="Team">
-          <Select
-            options={TEAM_OPTIONS}
-            placeholder="Unassigned"
-            allowClear
-          />
-        </Form.Item>
+        {/* Age Group mode replaces Team with the Age Group dropdown. */}
+        {isAgeGroupMode ? (
+          <Form.Item
+            name="ageGroupId"
+            label="Age Group"
+            rules={[{ required: true, message: "Please select an age group." }]}
+          >
+            <Select
+              options={ageGroupOptions}
+              loading={ageGroupsLoading}
+              placeholder="Select an age group"
+              showSearch={{ optionFilterProp: "label" }}
+              notFoundContent="No age groups yet - add one in Age Groups."
+            />
+          </Form.Item>
+        ) : (
+          <Form.Item name="team" label="Team">
+            <Select options={TEAM_OPTIONS} placeholder="Unassigned" allowClear />
+          </Form.Item>
+        )}
 
         <Form.Item
           name="gender"

@@ -15,6 +15,8 @@ import {
 import { createEvent, listEvents, updateEventStatus } from "@/lib/api/events";
 import { ApiError } from "@/lib/api/client";
 import { useCurrentUser } from "@/lib/hooks/use-current-user";
+import { useAgeGroups } from "@/lib/hooks/use-age-groups";
+import { useIsAgeGroupMode } from "@/lib/hooks/use-grouping-mode";
 
 const GENDER_TAG_COLOR: Record<EventGender, string> = {
   MALE: "blue",
@@ -30,6 +32,8 @@ export const EventsFeature = () => {
 
   const { data: profile } = useCurrentUser();
   const isAdmin = profile?.user.role === "ADMIN";
+  const isAgeGroupMode = useIsAgeGroupMode();
+  const ageGroups = useAgeGroups({ enabled: isAgeGroupMode });
 
   const eventsQuery = useQuery({
     queryKey: EVENTS_QUERY_KEY,
@@ -95,6 +99,19 @@ export const EventsFeature = () => {
         <Tag color={GENDER_TAG_COLOR[gender]}>{eventGenderLabel(gender)}</Tag>
       ),
     },
+    ...(isAgeGroupMode
+      ? [
+          {
+            title: "Age Group",
+            dataIndex: "ageGroupId",
+            key: "ageGroupId",
+            width: 160,
+            render: (ageGroupId: string | null) => (
+              <Tag color="geekblue">{ageGroups.ageGroupName(ageGroupId)}</Tag>
+            ),
+          },
+        ]
+      : []),
     {
       title: "Rounds",
       dataIndex: "supportsMultipleRounds",
@@ -214,6 +231,10 @@ export const EventsFeature = () => {
           onClose={closeDrawer}
           onSubmit={handleSubmit}
           submitting={createMutation.isPending}
+          isAgeGroupMode={isAgeGroupMode}
+          ageGroupOptions={ageGroups.options}
+          ageGroupsLoading={ageGroups.isLoading}
+          defaultAgeGroupId={ageGroups.defaultAgeGroupId}
         />
       ) : null}
     </div>

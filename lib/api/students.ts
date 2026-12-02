@@ -9,6 +9,8 @@ export type Student = {
   /** Exactly one of province/clubId is set - School mode uses province, Club mode uses clubId. */
   province: Province | null;
   clubId: string | null;
+  /** Age group (defaults to "Open" on the backend). */
+  ageGroupId: string | null;
   team: Team | null;
   photoUrl: string | null;
   createdAt: string;
@@ -21,6 +23,8 @@ export type StudentInput = {
   gender: Gender;
   province?: Province | null;
   clubId?: string | null;
+  /** Omitted on create = "Open"; on update, omitted = unchanged. */
+  ageGroupId?: string | null;
   team?: Team | null;
 };
 
@@ -37,6 +41,7 @@ export type StudentListQuery = {
   gender?: Gender;
   province?: Province;
   clubId?: string;
+  ageGroupId?: string;
   team?: Team;
   page?: number;
   pageSize?: number;

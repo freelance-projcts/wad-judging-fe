@@ -6,11 +6,12 @@ import {
   DEFAULT_GROUPING_MODE,
   GROUPING_MODE,
   getStoredGroupingMode,
+  isClubGroupingMode,
   subscribeGroupingMode,
   type GroupingMode,
 } from "@/lib/api/grouping-mode";
 
-/** The tournament type picked on the login screen (School = "1", Club = "2"). */
+/** The tournament type picked on the login screen (School = "1", Club = "2", Age Group = "3"). */
 export const useGroupingMode = (): GroupingMode =>
   useSyncExternalStore(
     subscribeGroupingMode,
@@ -18,5 +19,8 @@ export const useGroupingMode = (): GroupingMode =>
     () => DEFAULT_GROUPING_MODE,
   );
 
-export const useIsClubMode = (): boolean =>
-  useGroupingMode() === GROUPING_MODE.CLUB;
+/** True for both Club and Age Group tournaments - both use club students. */
+export const useIsClubMode = (): boolean => isClubGroupingMode(useGroupingMode());
+
+export const useIsAgeGroupMode = (): boolean =>
+  useGroupingMode() === GROUPING_MODE.AGE_GROUP;

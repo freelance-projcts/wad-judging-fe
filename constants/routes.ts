@@ -6,6 +6,7 @@ const ROUTES = {
   PLAYERS: "/players",
   EVENT: "/event",
   CLUBS: "/clubs",
+  AGE_GROUPS: "/age-groups",
   MARKS: "/marks",
   TEAM: "/team",
   RESULTS: "/results",

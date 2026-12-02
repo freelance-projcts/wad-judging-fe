@@ -6,10 +6,16 @@ import {
   FormOutlined,
   SendOutlined,
   UpOutlined,
+  TeamOutlined,
+  PlusOutlined,
+  CheckCircleFilled,
+  CloseOutlined,
 } from "@ant-design/icons";
 import {
   Alert,
+  App,
   Button,
+  Popconfirm,
   Empty,
   Select,
   Space,
@@ -20,11 +26,12 @@ import {
   Tooltip,
   type TableProps,
 } from "antd";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { AddMarkModal } from "./add-mark-modal";
 import { EventCard } from "./event-card";
+import { TINTS } from "@/constants/brand";
 import { SendEditRequestModal } from "./send-edit-request-modal";
 import {
   GENDER_OPTIONS,
@@ -38,6 +45,12 @@ import {
 } from "./types";
 import { listEvents } from "@/lib/api/events";
 import { listStudents } from "@/lib/api/students";
+import {
+  listPerformanceTwoSelections,
+  removePerformanceTwoSelection,
+  selectForPerformanceTwo,
+  type PerformanceTwoSelection,
+} from "@/lib/api/performance-two";
 import { listPerformances } from "@/lib/api/performances";
 import { getTopEightResults } from "@/lib/api/results";
 import { toOverallTopEightRanking } from "@/lib/results-ranking";
@@ -45,16 +58,66 @@ import { ApiError } from "@/lib/api/client";
 import { useCurrentUser } from "@/lib/hooks/use-current-user";
 import { useClubs } from "@/lib/hooks/use-clubs";
 import { useGroupingMode } from "@/lib/hooks/use-grouping-mode";
-import { GROUPING_MODE } from "@/lib/api/grouping-mode";
+import { useAgeGroups } from "@/lib/hooks/use-age-groups";
+import { GROUPING_MODE, isClubGroupingMode } from "@/lib/api/grouping-mode";
 
 type Filters = { gender?: Gender; province?: Province; clubId?: string };
+
+// Each age group gets its own accent (cycled from the brand tints), kept
+// distinct from the navy/magenta used for gender on the event cards.
+const AGE_GROUP_TINTS = [TINTS[1], TINTS[2], TINTS[4], TINTS[5], TINTS[0], TINTS[3]];
+const ageGroupTint = (index: number) => AGE_GROUP_TINTS[index % AGE_GROUP_TINTS.length];
+
+type Tint = { color: string; bg: string };
+
+const AgeGroupChip = ({
+  label,
+  count,
+  active,
+  tint,
+  onClick,
+}: {
+  label: string;
+  count: number;
+  active: boolean;
+  tint: Tint;
+  onClick: () => void;
+}) => (
+  <button
+    type="button"
+    role="tab"
+    aria-selected={active}
+    onClick={onClick}
+    className="inline-flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition hover:shadow-sm"
+    style={
+      active
+        ? { backgroundColor: tint.color, borderColor: tint.color, color: "#fff" }
+        : { backgroundColor: "#fff", borderColor: "#E2E8F0", color: tint.color }
+    }
+  >
+    <span
+      aria-hidden
+      className="h-2 w-2 rounded-full"
+      style={{ backgroundColor: active ? "#fff" : tint.color }}
+    />
+    {label}
+    <span
+      className="rounded-full px-1.5 text-xs"
+      style={active ? { backgroundColor: "rgba(255,255,255,0.25)" } : { backgroundColor: tint.bg }}
+    >
+      {count}
+    </span>
+  </button>
+);
 
 export const MarksFeature = () => {
   const { data: profile } = useCurrentUser();
   const isAdmin = profile?.user.role === "ADMIN";
   const groupingMode = useGroupingMode();
-  const isClubMode = groupingMode === GROUPING_MODE.CLUB;
+  const isClubMode = isClubGroupingMode(groupingMode);
   const clubs = useClubs({ enabled: isClubMode });
+  const isAgeGroupMode = groupingMode === GROUPING_MODE.AGE_GROUP;
+  const ageGroups = useAgeGroups({ enabled: isAgeGroupMode });
 
   // Both tabs are always shown regardless of role or assignment, so every
   // real Performance record is fetched up front - the ids are needed
@@ -79,6 +142,37 @@ export const MarksFeature = () => {
   const eventsQuery = useQuery({ queryKey: ["events"], queryFn: () => listEvents() });
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const selectedEvent = eventsQuery.data?.find((e) => e.id === selectedEventId) ?? null;
+
+  // Age Group mode lists events under their age group (default "Open" first,
+  // then by name - the backend's order); other modes show one flat grid.
+  const [ageGroupFilter, setAgeGroupFilter] = useState<string | null>(null);
+  const eventSections = (() => {
+    const events = eventsQuery.data ?? [];
+    if (!isAgeGroupMode) return [{ id: "all", title: null as string | null, isDefault: false, tint: AGE_GROUP_TINTS[0], events }];
+    const fallbackId = ageGroups.defaultAgeGroupId ?? "__none__";
+    const order = ageGroups.ageGroups.map((g) => g.id);
+    const byGroup = new Map<string, typeof events>();
+    for (const e of events) {
+      const key = e.ageGroupId ?? fallbackId;
+      byGroup.set(key, [...(byGroup.get(key) ?? []), e]);
+    }
+    const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+    return [...byGroup.entries()]
+      .sort(([a], [b]) => rank(a) - rank(b))
+      .map(([id, list]) => ({
+        id,
+        title: id === "__none__" ? "Open" : ageGroups.ageGroupName(id),
+        isDefault: id === fallbackId,
+        tint: ageGroupTint(rank(id)),
+        events: list,
+      }));
+  })();
+  const visibleSections = ageGroupFilter
+    ? eventSections.filter((s) => s.id === ageGroupFilter)
+    : eventSections;
+  const selectedEventSection = selectedEvent
+    ? eventSections.find((s) => s.events.some((e) => e.id === selectedEvent.id))
+    : undefined;
 
   const [filters, setFilters] = useState<Filters>({});
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -106,9 +200,20 @@ export const MarksFeature = () => {
   // Performance 2's roster is filtered client-side to a small qualifier set,
   // so it fetches every matching student up front instead of a server page.
   // Only the active mode's grouping filter is sent (province OR club).
+  // Age Group mode: narrow the roster to the clicked event's age group
+  // (including the default "Open" group).
+  const eventAgeGroupId = isAgeGroupMode ? (selectedEvent?.ageGroupId ?? undefined) : undefined;
   const groupFilter = isClubMode
-    ? { clubId: filters.clubId }
+    ? { clubId: filters.clubId, ageGroupId: eventAgeGroupId }
     : { province: filters.province };
+  const performanceTwo = availablePerformances.find((p) => p.name === "Performance 2");
+  const canSelectPerformanceTwo =
+    isAgeGroupMode &&
+    Boolean(performanceTwo) &&
+    (isAdmin || (profile?.performances ?? []).some((p) => p.id === performanceTwo?.id));
+  // Age Group mode: Performance 2's roster is GET /performance-two/selections
+  // only - /students and the top-10 results are not used for it.
+  const usesSelectionRoster = isPerformanceTwo && isAgeGroupMode;
   const studentsQuery = useQuery({
     queryKey: [
       "students",
@@ -127,8 +232,57 @@ export const MarksFeature = () => {
           ? { pageSize: 1000, gender: filters.gender, ...groupFilter }
           : { page, pageSize, gender: filters.gender, ...groupFilter },
       ),
-    enabled: Boolean(selectedEvent),
+    // Age Group mode's Performance 2 roster comes from the selections list instead.
+    enabled: Boolean(selectedEvent) && !usesSelectionRoster,
     placeholderData: (previous) => previous,
+  });
+
+  // Age Group mode: judges hand-pick who goes through to Performance 2 per
+  // event (POST /performance-two/selections). Only admins and judges assigned
+  // to Performance 2 may read or change the selections.
+  // GET /performance-two/selections?eventId&ageGroupId&clubId - the same list
+  // drives the "Add to P2" column (Performance 1 tab) and IS the roster on the
+  // Performance 2 tab.
+  const selectionsQuery = useQuery({
+    queryKey: ["performance-two", "selections", selectedEvent?.id, eventAgeGroupId, filters.clubId],
+    queryFn: () =>
+      listPerformanceTwoSelections({
+        eventId: selectedEvent!.id,
+        ageGroupId: eventAgeGroupId,
+        clubId: filters.clubId,
+      }),
+    // Performance 1 tab: only for the "Add to P2" column. Performance 2 tab: the roster.
+    enabled: Boolean(selectedEvent) && (canSelectPerformanceTwo || usesSelectionRoster),
+    placeholderData: (previous) => previous,
+  });
+  const selectionByStudent = new Map<string, PerformanceTwoSelection>(
+    (selectionsQuery.data ?? []).map((sel) => [sel.studentId, sel]),
+  );
+
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
+  const refreshSelections = () => {
+    queryClient.invalidateQueries({ queryKey: ["performance-two", "selections"] });
+    queryClient.invalidateQueries({ queryKey: ["results"] });
+  };
+  const selectMutation = useMutation({
+    mutationFn: (student: Student) =>
+      selectForPerformanceTwo({ eventId: selectedEvent!.id, studentIds: [student.id] }),
+    onSuccess: (_, student) => {
+      refreshSelections();
+      message.success(`${student.fullName} added to Performance 2.`);
+    },
+    onError: (err) =>
+      message.error(err instanceof ApiError ? err.message : "Could not add to Performance 2."),
+  });
+  const removeMutation = useMutation({
+    mutationFn: (selection: PerformanceTwoSelection) => removePerformanceTwoSelection(selection.id),
+    onSuccess: () => {
+      refreshSelections();
+      message.success("Removed from Performance 2.");
+    },
+    onError: (err) =>
+      message.error(err instanceof ApiError ? err.message : "Could not remove from Performance 2."),
   });
 
   // Performance 1's overall top 8 (+ ties) for this event, used to gate who's
@@ -136,12 +290,16 @@ export const MarksFeature = () => {
   const topEightQuery = useQuery({
     queryKey: ["results", "top-8", selectedEvent?.id],
     queryFn: () => getTopEightResults(selectedEvent!.id),
-    enabled: Boolean(selectedEvent) && isPerformanceTwo,
+    enabled: Boolean(selectedEvent) && isPerformanceTwo && !isAgeGroupMode,
   });
   // Club mode: the backend already returns one flat top 10 (+ties) across
   // all clubs. Province mode: flatten the per-province buckets and take the
   // overall top 10.
-  const qualifiedStudentIds = isPerformanceTwo
+  // Age Group mode: Performance 2's roster is exactly the students sent
+  // through with "Add to P2" (in the order they were added).
+  const qualifiedStudentIds = usesSelectionRoster
+    ? new Set([...(selectionsQuery.data ?? [])].reverse().map((sel) => sel.studentId))
+    : isPerformanceTwo
     ? new Set(
         topEightQuery.data?.groupBy === "CLUB"
           ? topEightQuery.data.students.map((s) => s.studentId)
@@ -151,8 +309,6 @@ export const MarksFeature = () => {
       )
     : null;
 
-    console.log(qualifiedStudentIds);
-    
 
   const updateFilter = <K extends keyof Filters>(key: K, value: Filters[K]) => {
     setFilters((f) => ({ ...f, [key]: value }));
@@ -194,6 +350,56 @@ export const MarksFeature = () => {
           key: "province",
           render: (province: Province | null) => provinceLabel(province),
         },
+    ...(canSelectPerformanceTwo && !isPerformanceTwo
+      ? [
+          {
+            title: "Performance 2",
+            key: "performanceTwo",
+            width: 170,
+            render: (_: unknown, student: Student) => {
+              const selection = selectionByStudent.get(student.id);
+              if (selectionsQuery.isLoading) return <Spin size="small" />;
+              if (selection) {
+                return (
+                  <Space size={4}>
+                    <Tag color="purple" icon={<CheckCircleFilled />} className="!m-0">
+                      Added
+                    </Tag>
+                    <Popconfirm
+                      title="Remove from Performance 2?"
+                      description="Not possible once Performance 2 marks exist."
+                      okText="Remove"
+                      okButtonProps={{ danger: true }}
+                      onConfirm={() => removeMutation.mutateAsync(selection).catch(() => undefined)}
+                    >
+                      <Tooltip title="Remove from Performance 2">
+                        <Button
+                          type="text"
+                          size="small"
+                          danger
+                          icon={<CloseOutlined />}
+                          aria-label={`Remove ${student.fullName} from Performance 2`}
+                          loading={removeMutation.isPending && removeMutation.variables?.id === selection.id}
+                        />
+                      </Tooltip>
+                    </Popconfirm>
+                  </Space>
+                );
+              }
+              return (
+                <Button
+                  size="small"
+                  icon={<PlusOutlined />}
+                  loading={selectMutation.isPending && selectMutation.variables?.id === student.id}
+                  onClick={() => selectMutation.mutate(student)}
+                >
+                  Add to P2
+                </Button>
+              );
+            },
+          },
+        ]
+      : []),
     {
       title: "Actions",
       key: "actions",
@@ -223,7 +429,12 @@ export const MarksFeature = () => {
     },
   ];
 
-  const allFetchedStudents = studentsQuery.data?.items ?? [];
+  // Age Group mode, Performance 2: the selected players, oldest selection first.
+  const selectedStudents: Student[] = [...(selectionsQuery.data ?? [])]
+    .reverse()
+    .map((sel) => sel.student)
+    .filter((s) => !filters.gender || s.gender === filters.gender);
+  const allFetchedStudents = usesSelectionRoster ? selectedStudents : (studentsQuery.data?.items ?? []);
   // Keep Performance 2's roster in Performance 1 score order (the Set was built best-first).
   const qualifiedOrder = qualifiedStudentIds ? [...qualifiedStudentIds] : [];
   const students = qualifiedStudentIds
@@ -263,14 +474,75 @@ export const MarksFeature = () => {
             ) : (eventsQuery.data ?? []).length === 0 ? (
               <Empty description="No events yet" />
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {eventsQuery.data!.map((event) => (
-                  <EventCard
-                    key={event.id}
-                    name={event.name}
-                    gender={event.gender}
-                    onClick={() => setSelectedEventId(event.id)}
-                  />
+              <div className="space-y-6">
+                {isAgeGroupMode && eventSections.length > 1 ? (
+                  <div className="flex flex-wrap gap-2" role="tablist" aria-label="Age groups">
+                    <AgeGroupChip
+                      label="All age groups"
+                      count={eventsQuery.data!.length}
+                      active={!ageGroupFilter}
+                      tint={{ color: "#334155", bg: "#F1F5F9" }}
+                      onClick={() => setAgeGroupFilter(null)}
+                    />
+                    {eventSections.map((section) => (
+                      <AgeGroupChip
+                        key={section.id}
+                        label={section.title ?? ""}
+                        count={section.events.length}
+                        active={ageGroupFilter === section.id}
+                        tint={section.tint}
+                        onClick={() => setAgeGroupFilter(section.id)}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+                {visibleSections.map((section) => (
+                  <section key={section.id}>
+                    {section.title ? (
+                      <div
+                        className="mb-4 flex items-center gap-3 rounded-xl border-l-4 px-4 py-3"
+                        style={{ backgroundColor: section.tint.bg, borderColor: section.tint.color }}
+                      >
+                        <span
+                          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg text-white shadow-sm"
+                          style={{ backgroundColor: section.tint.color }}
+                        >
+                          <TeamOutlined />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="text-lg font-bold leading-tight" style={{ color: section.tint.color }}>
+                            {section.title}
+                          </h3>
+                          <p className="text-xs text-slate-600">
+                            {section.isDefault
+                              ? "Open to every age group"
+                              : `Only ${section.title} players can compete`}
+                          </p>
+                        </div>
+                        <span
+                          className="ml-auto shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold shadow-sm"
+                          style={{ color: section.tint.color }}
+                        >
+                          {section.events.length} event{section.events.length === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                    ) : null}
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                      {section.events.map((event) => (
+                        <EventCard
+                          key={event.id}
+                          name={event.name}
+                          gender={event.gender}
+                          badge={
+                            section.title
+                              ? { label: section.title, color: section.tint.color, bg: section.tint.bg }
+                              : undefined
+                          }
+                          onClick={() => setSelectedEventId(event.id)}
+                        />
+                      ))}
+                    </div>
+                  </section>
                 ))}
               </div>
             )}
@@ -306,6 +578,15 @@ export const MarksFeature = () => {
                 Back to events
               </Button>
               <h2 className="text-base font-semibold text-slate-800">{selectedEvent.name}</h2>
+              {isAgeGroupMode && selectedEventSection?.title ? (
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
+                  style={{ color: selectedEventSection.tint.color, backgroundColor: selectedEventSection.tint.bg }}
+                >
+                  <TeamOutlined />
+                  {selectedEventSection.title}
+                </span>
+              ) : null}
               <Button
                 icon={<FilterOutlined />}
                 className="ml-auto"
@@ -385,11 +666,13 @@ export const MarksFeature = () => {
             <div className="mt-5">
               {isPerformanceTwo ? (
                 <p className="mb-3 text-xs text-slate-500">
-                  Showing only Performance 1&apos;s overall top 10 for this event, ordered by score.
+                  {isAgeGroupMode
+                    ? "Showing only the players added to Performance 2 for this event (use \"Add to P2\" on the Performance 1 tab)."
+                    : "Showing only Performance 1\u2019s overall top 10 for this event, ordered by score."}
                 </p>
               ) : null}
 
-              {studentsQuery.isError ? (
+              {!usesSelectionRoster && studentsQuery.isError ? (
                 <Alert
                   type="error"
                   showIcon
@@ -411,18 +694,33 @@ export const MarksFeature = () => {
                       : undefined
                   }
                 />
-              ) : isPerformanceTwo && topEightQuery.isLoading ? (
+              ) : usesSelectionRoster && selectionsQuery.isError ? (
+                <Alert
+                  type="error"
+                  showIcon
+                  message="Could not load the Performance 2 selections."
+                  description={
+                    selectionsQuery.error instanceof ApiError ? selectionsQuery.error.message : undefined
+                  }
+                />
+              ) : isPerformanceTwo && (usesSelectionRoster ? selectionsQuery.isLoading : topEightQuery.isLoading) ? (
                 <div className="flex justify-center py-10">
                   <Spin />
                 </div>
               ) : isPerformanceTwo && students.length === 0 ? (
-                <Empty description="No Performance 1 top-10 results yet for this event." />
+                <Empty
+                  description={
+                    isAgeGroupMode
+                      ? "No players added to Performance 2 yet."
+                      : "No Performance 1 top-10 results yet for this event."
+                  }
+                />
               ) : (
                 <Table<Student>
                   columns={columns}
                   dataSource={students}
                   rowKey="id"
-                  loading={studentsQuery.isFetching}
+                  loading={usesSelectionRoster ? selectionsQuery.isFetching : studentsQuery.isFetching}
                   scroll={{ x: "max-content" }}
                   pagination={
                     isPerformanceTwo

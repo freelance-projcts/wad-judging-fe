@@ -14,6 +14,7 @@ import {
   MenuOutlined,
   PhoneOutlined,
   ShopOutlined,
+  TeamOutlined,
   TrophyOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
@@ -41,7 +42,7 @@ import { logout, roleLabel } from "@/lib/api/auth";
 import { resetDatabase } from "@/lib/api/admins";
 import { ApiError } from "@/lib/api/client";
 import { useCurrentUser } from "@/lib/hooks/use-current-user";
-import { useIsClubMode } from "@/lib/hooks/use-grouping-mode";
+import { useIsAgeGroupMode, useIsClubMode } from "@/lib/hooks/use-grouping-mode";
 
 type NavItem = {
   label: string;
@@ -55,6 +56,7 @@ const NAV: NavItem[] = [
   { label: "Players", href: ROUTES.PLAYERS, icon: TrophyOutlined },
   { label: "Event", href: ROUTES.EVENT, icon: CalendarOutlined },
   { label: "Club Management", href: ROUTES.CLUBS, icon: ShopOutlined },
+  { label: "Age Groups", href: ROUTES.AGE_GROUPS, icon: TeamOutlined },
   { label: "Add Marks", href: ROUTES.MARKS, icon: EditOutlined },
   { label: "Results", href: ROUTES.RESULTS, icon: BarChartOutlined },
   { label: "Notifications", href: ROUTES.NOTIFICATIONS, icon: BellOutlined },
@@ -122,8 +124,9 @@ const Sidebar = ({ onNavigate }: SidebarProps) => {
   const { data: profile } = useCurrentUser();
   const isAdmin = profile?.user.role === "ADMIN";
   const isClubMode = useIsClubMode();
+  const isAgeGroupMode = useIsAgeGroupMode();
   const items = NAV.filter((item) =>
-    canAccessRoute(item.href, { isAdmin, isClubMode }),
+    canAccessRoute(item.href, { isAdmin, isClubMode, isAgeGroupMode }),
   );
 
   const linkClass = (active: boolean, bright = false) =>

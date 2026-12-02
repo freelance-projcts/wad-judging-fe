@@ -1,6 +1,6 @@
 "use client";
 
-import { App, Button, Form, Input, Radio } from "antd";
+import { App, Button, Form, Input } from "antd";
 import { LockOutlined, MailOutlined } from "@ant-design/icons";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,12 +10,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import ROUTES from "@/constants/routes";
 import { BRAND } from "@/constants/brand";
 import { AuthShell } from "@/components/auth/auth-shell";
+import { TournamentTypePicker } from "@/components/auth/tournament-type-picker";
 import { login } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
 import { CURRENT_USER_QUERY_KEY } from "@/lib/hooks/use-current-user";
 import {
   DEFAULT_GROUPING_MODE,
-  GROUPING_MODE,
   getStoredGroupingMode,
   setStoredGroupingMode,
   type GroupingMode,
@@ -88,17 +88,16 @@ const LoginFeature = () => {
         initialValues={{ groupingMode: DEFAULT_GROUPING_MODE }}
       >
         <Form.Item
+          style={{ marginBottom: 16 }}
           name="groupingMode"
           label="Tournament Type"
           rules={[{ required: true, message: "Select a tournament type." }]}
         >
-          <Radio.Group>
-            <Radio value={GROUPING_MODE.SCHOOL}>National Sports Festival</Radio>
-            <Radio value={GROUPING_MODE.CLUB}>Club Tournament</Radio>
-          </Radio.Group>
+          <TournamentTypePicker />
         </Form.Item>
 
         <Form.Item
+          style={{ marginBottom: 16 }}
           name="email"
           label="Email"
           rules={[
@@ -117,6 +116,7 @@ const LoginFeature = () => {
         </Form.Item>
 
         <Form.Item
+          style={{ marginBottom: 16 }}
           name="password"
           label="Password"
           rules={[
@@ -132,7 +132,7 @@ const LoginFeature = () => {
           />
         </Form.Item>
 
-        <div className="mb-5 text-right">
+        <div className="-mt-1 mb-4 text-right">
           <a
             href="#"
             className="text-sm font-medium hover:opacity-80"
