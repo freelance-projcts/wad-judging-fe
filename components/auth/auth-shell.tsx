@@ -81,7 +81,7 @@ export const AuthShell = ({
       </section>
 
       {/* Form panel */}
-      <section className="relative flex w-full items-center justify-center px-4 py-10 sm:py-12 lg:w-1/2 lg:py-8">
+      <section className="relative flex w-full items-center justify-center px-4 py-4 sm:py-6 lg:w-1/2 lg:py-4">
         {topRight ? (
           <p className="absolute right-6 top-6 hidden text-sm text-slate-500 lg:block">
             {topRight}
@@ -89,7 +89,7 @@ export const AuthShell = ({
         ) : null}
 
         <div className={`w-full ${contentClassName}`}>
-          <div className="mb-8 text-center lg:hidden">
+          <div className="mb-5 text-center lg:hidden">
             <span
               className="text-xs font-semibold tracking-[0.2em]"
               style={{ color: BRAND.primary }}
@@ -110,17 +110,17 @@ export const AuthShell = ({
             height={123}
             priority
             unoptimized
-            className="mb-1 h-auto w-full max-w-[80px]"
+            className="mb-1 h-auto w-full max-w-[64px]"
           />
-          <Title level={2} style={{ marginTop: 16, marginBottom: 4 }}>
+          <Title level={2} style={{ marginTop: 8, marginBottom: 4 }}>
             {title}
           </Title>
           <Text type="secondary">{subtitle}</Text>
 
-          <div className="mt-6">{children}</div>
+          <div className="mt-5">{children}</div>
 
           {footer ? (
-            <p className="mt-6 text-center text-sm text-slate-500">{footer}</p>
+            <p className="mt-4 text-center text-sm text-slate-500">{footer}</p>
           ) : null}
         </div>
       </section>

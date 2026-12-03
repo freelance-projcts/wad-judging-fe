@@ -6,6 +6,8 @@ export const GROUPING_MODE_HEADER = "x-grouping-mode";
 export const GROUPING_MODE = {
   SCHOOL: "1",
   CLUB: "2",
+  /** Club students bucketed by age group (backend "AGE_CLUB"). */
+  AGE_GROUP: "3",
 } as const;
 
 export type GroupingMode = (typeof GROUPING_MODE)[keyof typeof GROUPING_MODE];
@@ -15,7 +17,14 @@ export const DEFAULT_GROUPING_MODE: GroupingMode = GROUPING_MODE.SCHOOL;
 const STORAGE_KEY = "wad_grouping_mode";
 
 const isGroupingMode = (value: unknown): value is GroupingMode =>
-  value === GROUPING_MODE.SCHOOL || value === GROUPING_MODE.CLUB;
+  (Object.values(GROUPING_MODE) as unknown[]).includes(value);
+
+/**
+ * Club and Age Group tournaments both work with club-assigned students
+ * (mirrors the backend's `isClubMode`), so club dropdowns/columns apply to both.
+ */
+export const isClubGroupingMode = (mode: GroupingMode): boolean =>
+  mode === GROUPING_MODE.CLUB || mode === GROUPING_MODE.AGE_GROUP;
 
 export const getStoredGroupingMode = (): GroupingMode | null => {
   if (typeof window === "undefined") return null;

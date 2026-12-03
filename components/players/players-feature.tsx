@@ -44,8 +44,9 @@ import { ApiError } from "@/lib/api/client";
 import { useCurrentUser } from "@/lib/hooks/use-current-user";
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useClubs } from "@/lib/hooks/use-clubs";
+import { useAgeGroups } from "@/lib/hooks/use-age-groups";
 import { useGroupingMode } from "@/lib/hooks/use-grouping-mode";
-import { GROUPING_MODE } from "@/lib/api/grouping-mode";
+import { GROUPING_MODE, isClubGroupingMode } from "@/lib/api/grouping-mode";
 
 type Filters = {
   name?: string;
@@ -53,6 +54,7 @@ type Filters = {
   team?: Team;
   province?: Province;
   clubId?: string;
+  ageGroupId?: string;
 };
 
 const INITIAL_FILTERS: Filters = {};
@@ -65,8 +67,10 @@ export const PlayersFeature = () => {
   const { data: profile } = useCurrentUser();
   const isAdmin = profile?.user.role === "ADMIN";
   const groupingMode = useGroupingMode();
-  const isClubMode = groupingMode === GROUPING_MODE.CLUB;
+  const isClubMode = isClubGroupingMode(groupingMode);
   const clubs = useClubs({ enabled: isClubMode });
+  const isAgeGroupMode = groupingMode === GROUPING_MODE.AGE_GROUP;
+  const ageGroups = useAgeGroups({ enabled: isAgeGroupMode });
 
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -90,7 +94,8 @@ export const PlayersFeature = () => {
         page,
         pageSize,
         search,
-        team: filters.team,
+        team: isAgeGroupMode ? undefined : filters.team,
+        ageGroupId: isAgeGroupMode ? filters.ageGroupId : undefined,
         province: isClubMode ? undefined : filters.province,
         clubId: isClubMode ? filters.clubId : undefined,
       },
@@ -103,7 +108,9 @@ export const PlayersFeature = () => {
         page,
         pageSize,
         search: search || undefined,
-        team: filters.team,
+        // Age Group mode swaps the Team filter for an Age Group filter.
+        team: isAgeGroupMode ? undefined : filters.team,
+        ageGroupId: isAgeGroupMode ? filters.ageGroupId : undefined,
         province: isClubMode ? undefined : filters.province,
         clubId: isClubMode ? filters.clubId : undefined,
       }),
@@ -206,14 +213,24 @@ export const PlayersFeature = () => {
       key: "fullName",
       sorter: (a, b) => a.fullName.localeCompare(b.fullName),
     },
-    {
-      title: "Team",
-      dataIndex: "team",
-      key: "team",
-      render: (team: Team | null) => (
-        <Tag color={team ? "blue" : "default"}>{teamLabel(team)}</Tag>
-      ),
-    },
+    // Age Group mode shows the player's age group in place of their team.
+    isAgeGroupMode
+      ? {
+          title: "Age Group",
+          dataIndex: "ageGroupId",
+          key: "ageGroupId",
+          render: (ageGroupId: string | null) => (
+            <Tag color="geekblue">{ageGroups.ageGroupName(ageGroupId)}</Tag>
+          ),
+        }
+      : {
+          title: "Team",
+          dataIndex: "team",
+          key: "team",
+          render: (team: Team | null) => (
+            <Tag color={team ? "blue" : "default"}>{teamLabel(team)}</Tag>
+          ),
+        },
     {
       title: "Gender",
       dataIndex: "gender",
@@ -330,17 +347,33 @@ export const PlayersFeature = () => {
               />
             </label>
 
-            <label className="flex flex-col gap-1">
-              <span className="text-xs font-medium text-slate-600">Team</span>
-              <Select
-                allowClear
-                placeholder="All teams"
-                className="w-53"
-                options={TEAM_OPTIONS}
-                value={filters.team}
-                onChange={(team) => updateFilter("team", team)}
-              />
-            </label>
+            {isAgeGroupMode ? (
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-slate-600">Age Group</span>
+                <Select
+                  allowClear
+                  showSearch={{ optionFilterProp: "label" }}
+                  placeholder="All age groups"
+                  className="w-53"
+                  options={ageGroups.options}
+                  loading={ageGroups.isLoading}
+                  value={filters.ageGroupId}
+                  onChange={(ageGroupId) => updateFilter("ageGroupId", ageGroupId)}
+                />
+              </label>
+            ) : (
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-slate-600">Team</span>
+                <Select
+                  allowClear
+                  placeholder="All teams"
+                  className="w-53"
+                  options={TEAM_OPTIONS}
+                  value={filters.team}
+                  onChange={(team) => updateFilter("team", team)}
+                />
+              </label>
+            )}
 
             {isClubMode ? (
               <label className="flex flex-col gap-1">
@@ -424,6 +457,10 @@ export const PlayersFeature = () => {
           isClubMode={isClubMode}
           clubOptions={clubs.options}
           clubsLoading={clubs.isLoading}
+          isAgeGroupMode={isAgeGroupMode}
+          ageGroupOptions={ageGroups.options}
+          ageGroupsLoading={ageGroups.isLoading}
+          defaultAgeGroupId={ageGroups.defaultAgeGroupId}
         />
       ) : null}
     </div>

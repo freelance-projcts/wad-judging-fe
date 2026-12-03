@@ -154,3 +154,58 @@ export type AllRounderQuery = {
 
 export const getAllRounderResults = (query: AllRounderQuery = {}) =>
   apiFetch<AllRounderResponse>("/results/all-rounders", { query });
+
+// ---- Age Group Tournament (x-grouping-mode: 3) ----------------------------
+// The backend returns a different All Rounders shape in this mode: one
+// leaderboard per age group, with separate Performance 1 / Performance 2 totals.
+
+export type AgeGroupPerformanceScore = {
+  hasMark: boolean;
+  finalScore: number | null;
+  marks: RoundMark[];
+};
+export type AgeGroupAllRounderEvent = {
+  eventId: string;
+  eventName: string;
+  selectedForPerformanceTwo: boolean;
+  performanceOne: AgeGroupPerformanceScore;
+  performanceTwo: AgeGroupPerformanceScore;
+};
+export type AgeGroupAllRounderStudentRow = {
+  rank: number;
+  studentId: string;
+  code: string;
+  fullName: string;
+  gender: Gender;
+  clubId: string | null;
+  clubName: string | null;
+  team: Team | null;
+  performanceOneTotal: number;
+  performanceTwoTotal: number;
+  performanceOneEventsScored: number;
+  performanceTwoEventsScored: number;
+  events: AgeGroupAllRounderEvent[];
+};
+export type AgeGroupAllRounderGroup = {
+  ageGroupId: string;
+  ageGroupName: string;
+  /** PERFORMANCE_2 once anyone in this age group has a Performance 2 mark, otherwise PERFORMANCE_1. */
+  rankedBy: "PERFORMANCE_1" | "PERFORMANCE_2";
+  students: AgeGroupAllRounderStudentRow[];
+};
+export type AgeGroupAllRounderResponse = {
+  groupBy: "AGE_CLUB";
+  performanceOneId: string;
+  performanceTwoId: string;
+  ageGroups: AgeGroupAllRounderGroup[];
+};
+export type AgeGroupAllRounderQuery = {
+  gender?: Gender;
+  ageGroupId?: string;
+  clubId?: string;
+  eventId?: string;
+};
+
+/** Same endpoint as getAllRounderResults - the x-grouping-mode: 3 header switches the shape. */
+export const getAgeGroupAllRounderResults = (query: AgeGroupAllRounderQuery = {}) =>
+  apiFetch<AgeGroupAllRounderResponse>("/results/all-rounders", { query });
