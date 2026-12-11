@@ -99,10 +99,11 @@ const SelectedTag = ({ label = "Selected" }: { label?: string }) => (
 
 /**
  * All Rounds for the Age Group Tournament, backed by GET /age-groups/marks.
- *  - Event picked: that event's marks (read-only Performance 2 status).
+ *  - Event picked: that event's marks. With an age group picked too, players
+ *    are sent to / removed from Performance 2 here, for that one event.
  *  - No event: the age-group overview - every event of the selected age group
- *    (default "Open") with each player's total, ranked high to low. Players are
- *    sent to Performance 2 here, for all of their age group's events at once.
+ *    (default "Open") with each player's total, ranked high to low
+ *    (read-only Performance 2 status).
  */
 export const AgeGroupAllRoundsTab = () => {
   const groupingMode = useGroupingMode();
@@ -183,13 +184,16 @@ export const AgeGroupAllRoundsTab = () => {
     setPage(1);
   };
 
-  // Sending players through to Performance 2 - overview only, by age group.
-  // Only admins and judges assigned to Performance 2 may do it.
+  // Sending players through to Performance 2 - per event. Only admins and
+  // judges assigned to Performance 2 may do it, and only once performance,
+  // age group AND event are all picked (the API needs ageGroupId + eventId).
   const { data: profile } = useCurrentUser();
   const performanceTwo = performances.find((p) => p.name === "Performance 2");
   const canSelectPerformanceTwo =
     Boolean(performanceTwo) &&
     (profile?.user.role === "ADMIN" || (profile?.performances ?? []).some((p) => p.id === performanceTwo?.id));
+  const selectionAgeGroupId = filters.ageGroupId;
+  const canEditSelection = canSelectPerformanceTwo && Boolean(performanceId && selectionAgeGroupId && eventId);
 
   const { message } = App.useApp();
   const queryClient = useQueryClient();
@@ -197,77 +201,79 @@ export const AgeGroupAllRoundsTab = () => {
     queryClient.invalidateQueries({ queryKey: ["performance-two", "selections"] });
     queryClient.invalidateQueries({ queryKey: ["results"] });
   };
+  const selectionInput = (student: AgeGroupMarksItem) => ({
+    ageGroupId: selectionAgeGroupId!,
+    studentIds: [student.id],
+    eventId: eventId!,
+  });
+  const eventName = marksQuery.data?.eventName ?? "this event";
   const selectMutation = useMutation({
-    mutationFn: (student: AgeGroupOverviewItem) =>
-      selectAgeGroupForPerformanceTwo({ ageGroupId: ageGroupId!, studentIds: [student.id] }),
-    onSuccess: (res, student) => {
+    mutationFn: (student: AgeGroupMarksItem) => selectAgeGroupForPerformanceTwo(selectionInput(student)),
+    onSuccess: (_, student) => {
       refreshSelections();
-      message.success(
-        `${student.fullName} added to Performance 2 for ${student.eligibleEventCount} event${student.eligibleEventCount === 1 ? "" : "s"}.`,
-      );
+      message.success(`${student.fullName} added to Performance 2 for ${eventName}.`);
     },
     onError: (err) => message.error(err instanceof ApiError ? err.message : "Could not add to Performance 2."),
   });
   const removeMutation = useMutation({
-    mutationFn: (student: AgeGroupOverviewItem) =>
-      removeAgeGroupFromPerformanceTwo({ ageGroupId: ageGroupId!, studentIds: [student.id] }),
+    mutationFn: (student: AgeGroupMarksItem) => removeAgeGroupFromPerformanceTwo(selectionInput(student)),
     onSuccess: (_, student) => {
       refreshSelections();
-      message.success(`${student.fullName} removed from Performance 2.`);
+      message.success(`${student.fullName} removed from Performance 2 for ${eventName}.`);
     },
     onError: (err) =>
       message.error(err instanceof ApiError ? err.message : "Could not remove from Performance 2."),
   });
 
-  const renderOverviewPerformanceTwo = (s: AgeGroupOverviewItem) => {
-    const partial = s.selectedEventCount > 0 && !s.selectedForPerformanceTwo;
-    const tag = s.selectedForPerformanceTwo ? (
+  // Overview: read-only Performance 2 status (selection happens per event).
+  const renderOverviewPerformanceTwo = (s: AgeGroupOverviewItem) =>
+    s.selectedForPerformanceTwo ? (
       <SelectedTag />
-    ) : partial ? (
+    ) : s.selectedEventCount > 0 ? (
       <SelectedTag label={`${s.selectedEventCount}/${s.eligibleEventCount} events`} />
-    ) : null;
-    if (!canSelectPerformanceTwo) return tag ?? DASH;
-    if (s.eligibleEventCount === 0) return <span className="text-xs text-slate-400">No events</span>;
+    ) : (
+      DASH
+    );
 
-    const removeButton =
-      s.selectedEventCount > 0 ? (
-        <Popconfirm
-          title="Remove from Performance 2?"
-          description="Removes them from all of this age group's events. Not possible once Performance 2 marks exist."
-          okText="Remove"
-          okButtonProps={{ danger: true }}
-          onConfirm={() => removeMutation.mutateAsync(s).catch(() => undefined)}
-        >
-          <Tooltip title="Remove from Performance 2">
-            <Button
-              type="text"
-              size="small"
-              danger
-              icon={<CloseOutlined />}
-              aria-label={`Remove ${s.fullName} from Performance 2`}
-              loading={removeMutation.isPending && removeMutation.variables?.id === s.id}
-            />
-          </Tooltip>
-        </Popconfirm>
-      ) : null;
-
+  // Event view: Add to P2 / remove, when performance + age group + event are picked.
+  const renderEventPerformanceTwo = (s: AgeGroupMarksItem) => {
+    if (!canEditSelection) return s.selectedForPerformanceTwo ? <SelectedTag /> : DASH;
+    if (s.selectedForPerformanceTwo) {
+      return (
+        <Space size={4}>
+          <SelectedTag />
+          <Popconfirm
+            title="Remove from Performance 2?"
+            description={`Removes them from Performance 2 for ${eventName}. Not possible once Performance 2 marks exist.`}
+            okText="Remove"
+            okButtonProps={{ danger: true }}
+            onConfirm={() => removeMutation.mutateAsync(s).catch(() => undefined)}
+          >
+            <Tooltip title="Remove from Performance 2">
+              <Button
+                type="text"
+                size="small"
+                danger
+                icon={<CloseOutlined />}
+                aria-label={`Remove ${s.fullName} from Performance 2`}
+                loading={removeMutation.isPending && removeMutation.variables?.id === s.id}
+              />
+            </Tooltip>
+          </Popconfirm>
+        </Space>
+      );
+    }
     return (
-      <Space size={4}>
-        {tag}
-        {!s.selectedForPerformanceTwo ? (
-          <Tooltip title={`Adds them to Performance 2 for all ${s.eligibleEventCount} of their events in this age group`}>
-            <Button
-              size="small"
-              icon={<PlusOutlined />}
-              loading={selectMutation.isPending && selectMutation.variables?.id === s.id}
-              onClick={() => selectMutation.mutate(s)}
-            >
-              {partial ? "Add rest" : "Add to P2"}
-            </Button>
-          </Tooltip>
-        ) : null}
-        {removeButton}
-      </Space>
+      <Tooltip title={`Adds them to Performance 2 for ${eventName}`}>
+        <Button
+          size="small"
+          icon={<PlusOutlined />}
+          loading={selectMutation.isPending && selectMutation.variables?.id === s.id}
+          onClick={() => selectMutation.mutate(s)}
+        >
+          Add to P2
+        </Button>
+      </Tooltip>
     );
   };
 
@@ -310,9 +316,9 @@ export const AgeGroupAllRoundsTab = () => {
     {
       title: "Performance 2",
       key: "selected",
-      width: 130,
+      width: canEditSelection ? 170 : 130,
       align: "center",
-      render: (_, s) => (s.selectedForPerformanceTwo ? <SelectedTag /> : DASH),
+      render: (_, s) => renderEventPerformanceTwo(s),
     },
   ];
 
@@ -381,7 +387,7 @@ export const AgeGroupAllRoundsTab = () => {
     {
       title: "Performance 2",
       key: "performanceTwo",
-      width: 210,
+      width: 130,
       align: "center",
       render: (_, s) => renderOverviewPerformanceTwo(s),
     },
@@ -586,9 +592,11 @@ export const AgeGroupAllRoundsTab = () => {
       {isOverview ? (
         <p className="text-xs text-slate-500">
           Ranked by the total of each player&apos;s best score in every event of the age group.
-          {canSelectPerformanceTwo ? " “Add to P2” sends a player to Performance 2 for all of their events in this age group." : ""}
-          {" "}Purple scores = selected for Performance 2. Pick an event to see its detailed marks.
+          {" "}Purple scores = selected for Performance 2. Pick an event to see its detailed marks
+          {canSelectPerformanceTwo ? " and add players to Performance 2" : ""}.
         </p>
+      ) : canSelectPerformanceTwo && !selectionAgeGroupId ? (
+        <p className="text-xs text-slate-500">Select an age group to add players to Performance 2 for this event.</p>
       ) : null}
 
       {activeQuery.isError ? (

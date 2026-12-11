@@ -38,16 +38,17 @@ export const selectForPerformanceTwo = (input: { eventId: string; studentIds: st
 export const removePerformanceTwoSelection = (id: string) =>
   apiFetch<{ ok: true }>(`/performance-two/selections/${id}`, { method: "DELETE" });
 
-export type AgeGroupSelectionInput = { ageGroupId: string; studentIds: string[] };
+/** eventId is required by the backend (400 "Please select an event" without it). */
+export type AgeGroupSelectionInput = { ageGroupId: string; studentIds: string[]; eventId: string };
 
-/** Sends students to Performance 2 for every event of their age group (their gender). Safe to repeat. */
+/** Sends students to Performance 2 for the given event of their age group. Safe to repeat. */
 export const selectAgeGroupForPerformanceTwo = (input: AgeGroupSelectionInput) =>
   apiFetch<{ ageGroupId: string; created: number; selections: { id: string; studentId: string; eventId: string }[] }>(
     "/performance-two/age-group-selections",
     { method: "POST", body: input },
   );
 
-/** Removes students from Performance 2 for all of the age group's events. 409 once any of them has P2 marks. */
+/** Removes students from Performance 2 for the given event. 409 once any of them has P2 marks. */
 export const removeAgeGroupFromPerformanceTwo = (input: AgeGroupSelectionInput) =>
   apiFetch<{ ageGroupId: string; removed: number }>("/performance-two/age-group-selections", {
     method: "DELETE",
