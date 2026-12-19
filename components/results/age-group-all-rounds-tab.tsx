@@ -32,10 +32,10 @@ import {
   type AgeGroupMarksItem,
   type AgeGroupOverviewItem,
   type AgeGroupOverviewResponse,
+  type AverageMark,
 } from "@/lib/api/age-group-marks";
 import { ApiError } from "@/lib/api/client";
 import { listEvents } from "@/lib/api/events";
-import type { MarkEntry } from "@/lib/api/marks";
 import { listPerformances } from "@/lib/api/performances";
 import {
   removeAgeGroupFromPerformanceTwo,
@@ -61,34 +61,19 @@ type Filters = {
   search?: string;
 };
 
-type ScoreKey = "dScore" | "e1Score" | "e2Score" | "e3Score" | "e4Score" | "penaltyScore" | "finalScore";
-
-/**
- * The mark shown for a player: their best-scoring round for this performance +
- * event - the same score the backend ranks the list by (high to low).
- */
-const bestMark = (s: AgeGroupMarksItem): MarkEntry | undefined =>
-  s.marks.reduce<MarkEntry | undefined>(
-    (best, m) => (!best || Number(m.finalScore) > Number(best.finalScore) ? m : best),
-    undefined,
-  );
-
-const score = (mark: MarkEntry | undefined, key: ScoreKey) => {
-  const n = mark ? Number.parseFloat(mark[key]) : Number.NaN;
-  return Number.isFinite(n) ? n : null;
-};
+type ScoreKey = Exclude<keyof AverageMark, "rounds" | "finalScore">;
 
 const fmt = (n: number | null | undefined) => (n == null ? DASH : n.toFixed(2));
 
 const genderShort = (g: Gender) => (g === "MALE" ? "M" : g === "FEMALE" ? "F" : "O");
 
 const SCORE_COLUMNS: { title: string; key: ScoreKey }[] = [
-  { title: "D", key: "dScore" },
-  { title: "E1", key: "e1Score" },
-  { title: "E2", key: "e2Score" },
-  { title: "E3", key: "e3Score" },
-  { title: "E4", key: "e4Score" },
-  { title: "P", key: "penaltyScore" },
+  { title: "D", key: "d" },
+  { title: "E1", key: "e1" },
+  { title: "E2", key: "e2" },
+  { title: "E3", key: "e3" },
+  { title: "E4", key: "e4" },
+  { title: "P", key: "p" },
 ];
 
 const SelectedTag = ({ label = "Selected" }: { label?: string }) => (
@@ -289,18 +274,19 @@ export const AgeGroupAllRoundsTab = () => {
       render: (_, s) => s.ageGroup?.name ?? ageGroups.ageGroupName(s.ageGroupId),
     },
     {
-      title: "Round",
-      key: "round",
+      title: "Rounds",
+      key: "rounds",
       width: 70,
       align: "center",
-      render: (_, s) => bestMark(s)?.round ?? DASH,
+      render: (_, s) => s.averageMark?.rounds ?? DASH,
     },
+    // Scores are the backend's averages across rounds - what it ranks the list by.
     ...SCORE_COLUMNS.map(({ title, key }) => ({
       title,
       key,
       width: 70,
       align: "center" as const,
-      render: (_: unknown, s: AgeGroupMarksItem) => fmt(score(bestMark(s), key)),
+      render: (_: unknown, s: AgeGroupMarksItem) => fmt(s.averageMark?.[key]),
     })),
     {
       title: "Final Score",
@@ -309,7 +295,7 @@ export const AgeGroupAllRoundsTab = () => {
       align: "center",
       className: "bg-blue-50",
       render: (_, s) => {
-        const final = score(bestMark(s), "finalScore");
+        const final = s.averageMark?.finalScore;
         return <span className={final == null ? "text-slate-400" : "font-bold text-blue-700"}>{fmt(final)}</span>;
       },
     },
@@ -430,17 +416,17 @@ export const AgeGroupAllRoundsTab = () => {
     const data = marksQuery.data;
     downloadCsv(
       "all-rounders-age-groups.csv",
-      ["Id", "Player Name", "Club", "Age Group", "Round", ...SCORE_COLUMNS.map((c) => c.title), "Final Score", "Selected for P2"],
+      ["Id", "Player Name", "Club", "Age Group", "Rounds", ...SCORE_COLUMNS.map((c) => c.title), "Final Score", "Selected for P2"],
       (data?.items ?? []).map((s) => {
-        const mark = bestMark(s);
+        const mark = s.averageMark;
         return [
           s.code,
           s.fullName,
           s.club?.name ?? "",
           s.ageGroup?.name ?? "",
-          mark?.round ?? "",
-          ...SCORE_COLUMNS.map((c) => fmt(score(mark, c.key))),
-          fmt(score(mark, "finalScore")),
+          mark?.rounds ?? "",
+          ...SCORE_COLUMNS.map((c) => fmt(mark?.[c.key])),
+          fmt(mark?.finalScore),
           s.selectedForPerformanceTwo ? "Yes" : "No",
         ];
       }),
@@ -591,7 +577,7 @@ export const AgeGroupAllRoundsTab = () => {
 
       {isOverview ? (
         <p className="text-xs text-slate-500">
-          Ranked by the total of each player&apos;s best score in every event of the age group.
+          Ranked by the total of each player&apos;s average score in every event of the age group.
           {" "}Purple scores = selected for Performance 2. Pick an event to see its detailed marks
           {canSelectPerformanceTwo ? " and add players to Performance 2" : ""}.
         </p>

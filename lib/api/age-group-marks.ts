@@ -2,11 +2,26 @@ import type { MarkEntry } from "./marks";
 import type { PagedResult, Student } from "./students";
 import { apiFetch } from "./client";
 
+/** Every score averaged across the rounds entered (one round = that round's own scores). */
+export type AverageMark = {
+  /** How many rounds the averages cover. */
+  rounds: number;
+  d: number;
+  e1: number;
+  e2: number;
+  e3: number;
+  e4: number;
+  p: number;
+  finalScore: number;
+};
+
 export type AgeGroupMarksItem = Student & {
   club: { id: string; name: string } | null;
   ageGroup: { id: string; name: string; isDefault: boolean } | null;
   /** This student's marks for the chosen performance + event (one per round). */
   marks: (MarkEntry & { pendingEditRequest?: boolean })[];
+  /** Null until the student has at least one round entered. */
+  averageMark: AverageMark | null;
   selectedForPerformanceTwo: boolean;
 };
 
@@ -32,7 +47,7 @@ export type AgeGroupMarksQuery = {
 export const getAgeGroupMarks = (query: AgeGroupMarksQuery) =>
   apiFetch<AgeGroupMarksResponse>("/age-groups/marks", { query });
 
-/** One event's best final score for a student in the age-group overview. */
+/** One event's round-averaged final score for a student in the age-group overview. */
 export type AgeGroupEventScore = {
   eventId: string;
   finalScore: number | null;
